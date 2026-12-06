@@ -29,6 +29,7 @@ import {
   xpFor,
   badges,
   streakDays,
+  sampleData,
 } from "@/lib/store";
 
 type Msg = { id: string; role: "user" | "bot" | "note"; text: string; meta?: string };
@@ -81,6 +82,20 @@ export default function ThinkFirst() {
   useEffect(() => {
     if (ready) save(saved);
   }, [saved, ready]);
+
+  // Show the most recent guess from today as an earlier exchange when the chat is first opened.
+  const seededChat = useRef(false);
+  useEffect(() => {
+    if (!ready || seededChat.current) return;
+    seededChat.current = true;
+    const last = saved.attempts.find((a) => isToday(a.at) && a.id.startsWith("sample-"));
+    if (!last) return;
+    setChat([
+      { id: uid(), role: "user", text: last.question },
+      { id: uid(), role: "note", text: `Your guess: ${last.guess}` },
+      { id: uid(), role: "bot", text: sampleAnswer(last.question), meta: `${last.match}% match, ${matchLabel(last.match)}, +${last.xp} XP` },
+    ]);
+  }, [ready, saved.attempts]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -199,7 +214,7 @@ export default function ThinkFirst() {
 
       {screen === "thinkfirst" && (
         <div className={appClass}>
-          <Progress saved={ready ? saved : EMPTY} onResume={() => setSaved((s) => ({ ...s, pausedUntil: null }))} />
+          <Progress saved={ready ? saved : EMPTY} onResume={() => setSaved((s) => ({ ...s, pausedUntil: null }))} onReset={(kind) => setSaved(kind === "sample" ? sampleData() : EMPTY)} />
         </div>
       )}
 
@@ -408,7 +423,7 @@ function ScoreCard({ attempt, note }: { attempt: Attempt; note?: string }) {
   );
 }
 
-function Progress({ saved, onResume }: { saved: Saved; onResume: () => void }) {
+function Progress({ saved, onResume, onReset }: { saved: Saved; onResume: () => void; onReset: (kind: "sample" | "empty") => void }) {
   const [tab, setTab] = useState<"today" | "friends">("today");
   const all = saved.attempts;
   const week = thisWeek(all);
@@ -566,6 +581,10 @@ function Progress({ saved, onResume }: { saved: Saved; onResume: () => void }) {
             })()}
             <button className="btn plain" style={{ marginTop: 14 }}>Invite a friend</button>
             <p className="muted small">Thinks first is the share of questions guessed before asking. Skips cost {SKIP_COST} XP. Friends are sample data for now.</p>
+            <div className="resets">
+              <button className="linkish" onClick={() => onReset("sample")}>Load sample history</button>
+              <button className="linkish" onClick={() => onReset("empty")}>Start from zero</button>
+            </div>
           </>
         )}
       </div>
@@ -595,4 +614,11 @@ function BadgeIcon({ id }: { id: string }) {
     case "ten": return <svg viewBox="0 0 24 24" {...p}><path d="M4 18h16M6 18V9M10 18V5M14 18v-7M18 18v-4" /></svg>;
     default: return <svg viewBox="0 0 24 24" {...p}><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7L12 3Z" /></svg>;
   }
+}
+
+function sampleAnswer(question: string): string {
+  if (/egg/i.test(question)) return "For a soft, jammy yolk, boil the egg for 6 to 7 minutes, then move it to cold water for a minute so it stops cooking.";
+  if (/lol ok/i.test(question)) return "On its own it can read as dismissive, especially in a text. Adding a few words, like \"lol ok, sounds good\", makes it land as friendly.";
+  if (/18%/.test(question)) return "18% of $62 is $11.16. A quick way: 10% is $6.20, 8% is $4.96, together $11.16.";
+  return "Earlier answer.";
 }

@@ -358,3 +358,4 @@ html, body { overflow: hidden; }
 .podium .pb { position: absolute; top: 6px; left: 8px; font-size: 11px; color: var(--ink-3); font-weight: 600; }
 .boardhead { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
 .gap { font-size: 14px; color: var(--ink-2); margin-top: 12px; }
+.resets { display: flex; gap: 18px; margin-top: 14px; font-size: 13.5px; }

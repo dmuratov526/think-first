@@ -50,7 +50,7 @@ export function load(): Saved {
   if (typeof window === "undefined") return EMPTY;
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (!raw) return EMPTY;
+    if (!raw) return sampleData();
     const parsed = JSON.parse(raw) as Partial<Saved>;
     return {
       attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
@@ -176,4 +176,39 @@ export function streakDays(attempts: Attempt[], now = new Date()): Array<{ label
     out.push({ label: d.toLocaleDateString([], { weekday: "narrow" }), done: attempts.some((x) => dayKey(new Date(x.at)) === key), today: i === 0 });
   }
   return out;
+}
+
+/** Sample history for a first open: nine days of guesses, a few skips. */
+export function sampleData(now = new Date()): Saved {
+  const rows: Array<[number, number, string, string, Confidence, number]> = [
+    // days ago, hour, question, guess, confidence, match
+    [0, 9, "How long do I boil an egg for a soft yolk?", "About 6 minutes, then straight into cold water", 4, 96],
+    [0, 11, "Is \"lol ok\" a rude reply?", "A bit, it reads as brushing someone off", 3, 72],
+    [0, 13, "What's 18% of $62?", "Around 11 dollars", 4, 90],
+    [1, 10, "Pasta or tacos tonight?", "Tacos, less cleanup", 3, 65],
+    [1, 19, "How many minutes is a good power nap?", "20 minutes, longer and you wake up groggy", 5, 94],
+    [2, 8, "Which email subject line is better: \"Quick question\" or \"Draft for Thursday\"?", "The second, it says what the email is", 4, 88],
+    [2, 17, "Can I freeze cooked rice?", "Yes, cool it fast and freeze in portions", 3, 85],
+    [3, 12, "Is 72°F warm enough for shorts?", "Yes, that is about 22°C", 5, 100],
+    [3, 21, "How much water a day is actually normal?", "Around 2 litres, more if you exercise", 2, 58],
+    [4, 9, "Should I reply to a work message at 11 pm?", "No, tomorrow morning is fine", 4, 80],
+    [4, 15, "How long does opened milk last?", "About a week in the fridge", 3, 76],
+    [5, 10, "What does \"ETA\" mean in a group chat?", "Estimated time of arrival, when you will be there", 5, 100],
+    [6, 14, "Is 15% a normal tip at a restaurant?", "Normal is 15 to 20, so yes", 3, 82],
+    [7, 11, "How do I say no to a plan without being rude?", "Thank them, say you cannot make it, suggest another time", 4, 70],
+    [8, 16, "Do I need to rinse canned beans?", "Yes, it removes most of the salt", 2, 45],
+  ];
+  const attempts: Attempt[] = rows.map(([daysAgo, hour, question, guess, confidence, match], i) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - daysAgo);
+    d.setHours(hour, 12 + i, 0, 0);
+    return { id: `sample-${i}`, question, guess, confidence, match, xp: xpFor(match, confidence).total, at: d.toISOString() };
+  });
+  const skips = [1, 3, 6].map((daysAgo) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - daysAgo);
+    d.setHours(22, 5, 0, 0);
+    return d.toISOString();
+  });
+  return { attempts, skips, pausedUntil: null };
 }
