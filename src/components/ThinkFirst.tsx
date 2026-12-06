@@ -84,12 +84,12 @@ export default function ThinkFirst() {
   }, [saved, ready]);
 
   // Show the most recent guess from today as an earlier exchange when the chat is first opened.
-  const seededChat = useRef(false);
+  const seededChat = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready || seededChat.current) return;
-    seededChat.current = true;
+    if (!ready) return;
     const last = saved.attempts.find((a) => isToday(a.at) && a.id.startsWith("sample-"));
-    if (!last) return;
+    if (!last || seededChat.current === last.id) return;
+    seededChat.current = last.id;
     setChat([
       { id: uid(), role: "user", text: last.question },
       { id: uid(), role: "note", text: `Your guess: ${last.guess}` },
