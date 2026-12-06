@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Mascot from "@/components/Mascot";
 import type { Mood } from "@/lib/store";
 
@@ -23,9 +24,12 @@ function Icon({ app }: { app: App }) {
 }
 
 export default function HomeScreen({ openAssistant, openThinkFirst, widget }: { openAssistant: () => void; openThinkFirst: () => void; widget: WidgetData }) {
-  const now = new Date();
-  const weekday = now.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
-  const dayOfMonth = now.getDate();
+  // Read the date after mount so the server render stays stable.
+  const [{ weekday, dayOfMonth }, setDate] = useState({ weekday: "MON", dayOfMonth: 1 });
+  useEffect(() => {
+    const now = new Date();
+    setDate({ weekday: now.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase(), dayOfMonth: now.getDate() });
+  }, []);
   const apps: App[] = [
     { name: "Messages", bg: "linear-gradient(#5cf777, #0bbf33)", glyph: <path {...G.stroke} d="M27 15c0 5-5 9-11 9-1.4 0-2.7-.2-3.9-.6L6 25l1.6-4.2C6 19.2 5 17.2 5 15c0-5 5-9 11-9s11 4 11 9Z" /> },
     { name: "Calendar", bg: "#fff", glyph: <><text x="16" y="12" fontSize="7" fill="#e5484d" textAnchor="middle" fontWeight="600">{weekday}</text><text x="16" y="27" fontSize="15" fill="#111" textAnchor="middle" fontWeight="500">{dayOfMonth}</text></> },
