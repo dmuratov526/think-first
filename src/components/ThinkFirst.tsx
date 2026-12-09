@@ -5,11 +5,14 @@ import { Phone } from "@/components/Phone";
 import HomeScreen from "@/components/HomeScreen";
 import Confetti from "@/components/Confetti";
 import ThinkFirstApp, { type Tab } from "@/components/ThinkFirstApp";
-import { ask } from "@/lib/ask";
+import { ask, gate, type Kind, type Turn } from "@/lib/ask";
 import {
   type Guess,
   type Saved,
   type Skip,
+  type Confidence,
+  CONFIDENCE_LABEL,
+  calibrated,
   XP,
   level,
   totalXp,
@@ -19,6 +22,9 @@ import {
   addGuess,
   dayKey,
   exemptTopic,
+  isChatter,
+  looksLikeChoice,
+  within,
   isPaused,
   load,
   matchLabel,
@@ -37,7 +43,9 @@ import {
 } from "@/lib/store";
 
 type Scoring = { g: Guess; statusId: string; extra: string };
-type Msg = { id: string; role: "user" | "bot" | "status" | "error"; text: string; sub?: string; tone?: "lav" | "good" | "plain"; xp?: number; retry?: { question: string; scoring?: Scoring } };
+/** How to send a question: a scored fact guess, or a choice question with the person's pick. */
+type Send = { scoring?: Scoring; kind?: Kind; pick?: string };
+type Msg = { id: string; at?: string; role: "user" | "bot" | "status" | "error"; text: string; sub?: string; tone?: "lav" | "good" | "plain"; xp?: number; retry?: { question: string; send?: Send } };
 
 type Chat = { id: string; at: string; msgs: Msg[] };
 type Chats = { list: Chat[]; currentId: string | null };
@@ -74,13 +82,24 @@ type Second = {
   verdict?: string;
 };
 
-type Flow =
-  | { step: "guess"; question: string; guess: string; invalid: boolean; sure?: boolean | null }
-  | { step: "more"; question: string; guess: string }
-  | { step: "nopass"; question: string; guess: string };
+/** The guess sheet and the two sheets it can open. All three carry the question, the draft guess and the kind of question. */
+type FlowBase = { question: string; guess: string; kind: Kind; confidence?: Confidence; invalid?: boolean };
+type Flow = FlowBase & { step: "guess" | "more" | "nopass" };
+const backToGuess = (f: Flow): Flow => ({ ...f, step: "guess", invalid: false });
 
-const SAMPLES = ["What should I get my mom for her 60th birthday?", "Pasta or tacos tonight?", "What's 18% of $62?", "Is \"lol ok\" a rude reply?"];
+const SAMPLES = ["What should I get my mom for her 60th birthday?", "How long does cooked pasta keep in the fridge?", "What's 18% of $62?", "Is \"lol ok\" a rude reply?"];
 const EMPTY_GUESS = /^(idk|i don'?t know|no idea|dunno|\?+|\.+)$/i;
+
+/** Ten minutes: a message sent this soon after an answer in the same chat continues that conversation. */
+const FOLLOW_UP_WINDOW = 10 * 60 * 1000;
+
+/** Without the model: the guess belongs to the start of a conversation, never to what follows it. */
+function fallbackGate(q: string, recent: boolean): { ask: boolean; kind: Kind; topic: string | null } {
+  const kind: Kind = looksLikeChoice(q) ? "choice" : "fact";
+  if (recent) return { ask: false, kind, topic: null };
+  const topic = exemptTopic(q);
+  return { ask: !topic, kind, topic };
+}
 
 const goalLine = (n: number) => (n >= DAILY_GOAL ? "today's goal done" : `today's goal: ${n} of ${DAILY_GOAL}`);
 
@@ -173,7 +192,7 @@ function Loaded() {
 
   /** Add messages to a chat. A chat that does not exist yet is created at the top of the list. */
   function push(chatId: string, ...msgs: Omit<Msg, "id">[]): string[] {
-    const withIds = msgs.map((m) => ({ ...m, id: uid() }));
+    const withIds = msgs.map((m) => ({ ...m, id: uid(), at: new Date().toISOString() }));
     setChats((c) => ({
       ...c,
       list: c.list.some((x) => x.id === chatId)
@@ -185,24 +204,38 @@ function Loaded() {
   const mapMsgs = (fn: (msgs: Msg[]) => Msg[]) => setChats((c) => ({ ...c, list: c.list.map((x) => ({ ...x, msgs: fn(x.msgs) })) }));
   const patch = (id: string, change: Partial<Msg>) => mapMsgs((msgs) => msgs.map((m) => (m.id === id ? { ...m, ...change } : m)));
 
+  /** When the assistant last answered in a chat, if it has (chats saved before times were kept have none). */
+  function lastAt(chatId: string): string | undefined {
+    return (chats.list.find((c) => c.id === chatId)?.msgs ?? []).findLast((m) => m.role === "bot")?.at;
+  }
+
+  /** The last few turns of a chat before this question, so the assistant can follow a conversation. */
+  function history(chatId: string, question: string): Turn[] {
+    const msgs = (chats.list.find((c) => c.id === chatId)?.msgs ?? []).filter((m) => m.role === "user" || m.role === "bot");
+    const last = msgs.at(-1);
+    const before = last?.role === "user" && last.text === question ? msgs.slice(0, -1) : msgs;
+    return before.slice(-6).map((m) => ({ role: m.role === "user" ? "user" : "assistant", text: m.text }));
+  }
+
   /** Send the question and show the answer in its chat. With a guess attached, the status line gets the closeness verdict. */
-  async function answer(chatId: string, question: string, scoring?: Scoring) {
+  async function answer(chatId: string, question: string, send: Send = {}) {
+    const { scoring, kind = "fact", pick } = send;
     setBusyId(chatId);
     try {
-      const r = await ask(question, scoring?.g.guess);
+      const r = await ask(question, { guess: scoring?.g.guess ?? pick, history: history(chatId, question), kind });
       if (r.mode === "demo") setDemo(true);
       push(chatId, { role: "bot", text: r.answer });
       if (scoring && typeof r.match === "number") {
         const match = r.match;
-        const calibrated = (scoring.g.sure === true && match >= 80) || (scoring.g.sure === false && match < 50);
+        const matched = calibrated(scoring.g, match);
         setSaved((s) => setMatch(s, scoring.g.id, match));
         patch(scoring.statusId, {
           xp: xpFor({ ...scoring.g, match }),
-          sub: `Your guess: ${scoring.g.guess}. ${matchLabel(match)}${r.note ? `: ${r.note}` : "."}${calibrated ? " You judged your confidence right." : ""}${scoring.extra}`,
+          sub: `Your guess: ${scoring.g.guess}. ${matchLabel(match)}${r.note ? `: ${r.note}` : "."}${matched ? " You judged your confidence right." : ""}${scoring.extra}`,
         });
       }
     } catch (e) {
-      push(chatId, { role: "error", text: e instanceof Error ? e.message : "The assistant is unavailable.", retry: { question, scoring } });
+      push(chatId, { role: "error", text: e instanceof Error ? e.message : "The assistant is unavailable.", retry: { question, send } });
     } finally {
       setBusyId(null);
     }
@@ -211,7 +244,7 @@ function Loaded() {
   function retry(m: Msg) {
     if (!m.retry || busy || !currentId) return;
     mapMsgs((msgs) => msgs.filter((x) => x.id !== m.id));
-    void answer(currentId, m.retry.question, m.retry.scoring);
+    void answer(currentId, m.retry.question, m.retry.send);
   }
 
   function clearChats() {
@@ -220,21 +253,30 @@ function Loaded() {
     setNudgeId(null);
   }
 
-  function submit(text = input) {
+  /**
+   * Send a message. The guess sheet opens only for a new question someone could answer on their own:
+   * the model decides, and without it (no key, an error, too slow) the rules below do.
+   */
+  async function submit(text = input) {
     const q = text.trim();
     if (!q || busy || flow) return;
     const id = currentId ?? uid();
+    const earlier = currentId ? history(currentId, q) : [];
+    const recent = !!currentId && within(lastAt(currentId), FOLLOW_UP_WINDOW);
     setInput("");
     setNudgeId(null);
     push(id, { role: "user", text: q });
     setCurrent(id);
-    if (paused) return void answer(id, q);
-    const topic = exemptTopic(q);
-    if (topic) {
-      push(id, { role: "status", tone: "plain", text: "No guess needed", sub: `${topic} questions go straight to AI and never count as skips.` });
-      return void answer(id, q);
+    if (paused || isChatter(q)) return void answer(id, q);
+    setBusyId(id);
+    const decided = await gate(q, earlier);
+    setBusyId(null);
+    const d = decided ?? fallbackGate(q, recent);
+    if (!d.ask) {
+      if (d.topic) push(id, { role: "status", tone: "plain", text: "No guess needed", sub: `${d.topic} questions go straight to AI and never count as skips.` });
+      return void answer(id, q, { kind: d.kind });
     }
-    setFlow({ step: "guess", question: q, guess: "", invalid: false });
+    setFlow({ step: "guess", question: q, guess: "", invalid: false, kind: d.kind });
   }
 
   /** Tap outside the guess sheet: the question is taken back, nothing is sent and nothing counts as a skip. */
@@ -257,7 +299,8 @@ function Loaded() {
     const cid = currentId;
     const text = flow.guess.trim();
     if (text.length < 2 || EMPTY_GUESS.test(text)) return setFlow({ ...flow, invalid: true });
-    const next = addGuess(saved, { id: uid(), question: flow.question, guess: text, match: null, at: new Date().toISOString(), sure: flow.sure ?? null, solo });
+    const choice = flow.kind === "choice";
+    const next = addGuess(saved, { id: uid(), question: flow.question, guess: text, match: null, at: new Date().toISOString(), confidence: choice ? null : flow.confidence ?? 3, solo, choice });
     const g = next.guesses[0];
     const n = todayCount(next);
     const reached = n === DAILY_GOAL;
@@ -265,16 +308,20 @@ function Loaded() {
     setSaved(next);
     setFlow(null);
     if (reached) setParty((p) => p + 1);
-    const title = reached ? `Goal reached · ${streakLabel(streak(next))}` : `${solo ? "Decided on your own" : "Guessed"} · ${goalLine(n)}`;
+    const title = reached ? `Goal reached · ${streakLabel(streak(next))}` : `${solo ? "Decided on your own" : choice ? "Picked" : "Guessed"} · ${goalLine(n)}`;
     const extra = earned ? " You earned a pause pass." : "";
-    if (solo) return void push(cid, { role: "status", tone: reached ? "good" : "lav", text: title, xp: g.xp, sub: `Your answer: ${text}. AI was not asked.${extra}` });
-    const [statusId] = push(cid, { role: "status", tone: reached ? "good" : "lav", text: title, xp: g.xp, sub: `Your guess: ${text}.${extra}` });
-    await answer(cid, g.question, { g, statusId, extra });
+    if (solo) return void push(cid, { role: "status", tone: reached ? "good" : "lav", text: title, xp: g.xp, sub: `Your ${choice ? "choice" : "answer"}: ${text}. AI was not asked.${extra}` });
+    const [statusId] = push(cid, { role: "status", tone: reached ? "good" : "lav", text: title, xp: g.xp, sub: `Your ${choice ? "pick" : "guess"}: ${text}.${extra}` });
+    // A choice is not scored: AI answers around the pick.
+    if (choice) return void (await answer(cid, g.question, { kind: "choice", pick: text }));
+    await answer(cid, g.question, { scoring: { g, statusId, extra } });
   }
 
   function skip() {
     if (flow?.step !== "guess" || !currentId) return;
-    const s: Skip = { id: uid(), question: flow.question, at: new Date().toISOString(), resolved: false };
+    const choice = flow.kind === "choice";
+    // A skipped choice is not saved to Second chances: deciding tonight's dinner tomorrow is no use.
+    const s: Skip = { id: uid(), question: flow.question, at: new Date().toISOString(), resolved: choice };
     let next: Saved = { ...saved, skips: [s, ...saved.skips] };
     const rush = shouldNudge(next);
     if (rush) next = { ...next, nudgedOn: dayKey(new Date()) };
@@ -285,22 +332,22 @@ function Loaded() {
       role: "status",
       tone: "lav",
       text: `Skipped · ${goalLine(today)}`,
-      sub: rush ? undefined : "Saved to Second chances. Guessing it later still counts toward today.",
+      sub: rush || choice ? undefined : "Saved to Second chances. Guessing it later still counts toward today.",
     });
-    void answer(currentId, s.question);
+    void answer(currentId, s.question, { kind: flow.kind });
   }
 
   function pause15(question?: string) {
     setSaved((s) => ({ ...s, pause: { until: pauseUntil("15m"), kind: "15m" } }));
     setFlow(null);
     setNudgeId(null);
-    if (question && currentId) void answer(currentId, question);
+    if (question && currentId) void answer(currentId, question, { kind: flow?.kind });
   }
 
   function pauseToday(question: string, anyway = false) {
     if (!currentId) return;
     const goalDone = today >= DAILY_GOAL;
-    if (!goalDone && saved.passes === 0 && !anyway) return setFlow({ step: "nopass", question, guess: flow && "guess" in flow ? flow.guess : "" });
+    if (!goalDone && saved.passes === 0 && !anyway) return setFlow(flow ? { ...flow, step: "nopass" } : { step: "nopass", question, guess: "", kind: "fact" });
     const usePass = !goalDone && saved.passes > 0;
     setSaved((s) => ({
       ...s,
@@ -310,7 +357,7 @@ function Loaded() {
     }));
     setFlow(null);
     if (usePass) push(currentId, { role: "status", tone: "lav", text: "Paused for today · 1 pause pass used", sub: `Your ${streakLabel(run)} is safe.` });
-    void answer(currentId, question);
+    void answer(currentId, question, { kind: flow?.kind });
   }
 
   const resume = () => setSaved((s) => ({ ...s, pause: null }));
@@ -335,7 +382,7 @@ function Loaded() {
     setSecond(current);
     const counts = n === DAILY_GOAL ? `Goal reached, ${streakLabel(streak(next))}.` : `Counts toward today: ${Math.min(n, DAILY_GOAL)} of ${DAILY_GOAL}.`;
     try {
-      const r = await ask(g.question, text);
+      const r = await ask(g.question, { guess: text });
       if (r.mode === "demo") setDemo(true);
       const match = typeof r.match === "number" ? r.match : null;
       setSaved((s) => setMatch(s, g.id, match));
@@ -352,7 +399,7 @@ function Loaded() {
         if (second.phase !== "loading") setSecond(null);
       } else if (!flow) return;
       else if (flow.step === "guess") cancelQuestion();
-      else setFlow({ step: "guess", question: flow.question, guess: flow.guess, invalid: false });
+      else setFlow(backToGuess(flow));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -481,7 +528,7 @@ function Loaded() {
       {inAssistant && flow?.step === "guess" && (
         <>
           <div className="dim" onClick={cancelQuestion} />
-          <div className="sheet" role="dialog" aria-label="Take a guess first">
+          <div className="sheet" role="dialog" aria-label={flow.kind === "choice" ? "Pick first" : "Take a guess first"}>
             <div className="grab" />
             <div className="sheet-head">
               <span className="brand">Think First</span>
@@ -491,14 +538,14 @@ function Loaded() {
               </span>
             </div>
             <div className="asked"><small>You asked</small>{flow.question}</div>
-            <h2>Take a guess first</h2>
-            <p className="lead">What would you pick before AI answers?</p>
+            <h2>{flow.kind === "choice" ? "What are you leaning toward?" : "Take a guess first"}</h2>
+            <p className="lead">{flow.kind === "choice" ? "There is no right answer here. Pick first, AI will weigh in on your pick." : "What would you say before AI answers?"}</p>
             <textarea
               className={`field ${flow.invalid ? "bad" : ""}`}
               value={flow.guess}
               ref={(el) => el?.focus({ preventScroll: true })}
-              placeholder="Type your guess"
-              aria-label="Your guess"
+              placeholder={flow.kind === "choice" ? "Your pick" : "Type your guess"}
+              aria-label={flow.kind === "choice" ? "Your pick" : "Your guess"}
               onChange={(e) => setFlow({ ...flow, guess: e.target.value, invalid: false })}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -507,20 +554,34 @@ function Loaded() {
                 }
               }}
             />
-            {flow.invalid && <p className="hint">A rough guess is enough. Or tap Skip, it is free.</p>}
-            <div className="sure" role="group" aria-label="How sure are you?">
+            {flow.invalid && <p className="hint">{flow.kind === "choice" ? "Any pick is fine. Or tap Skip, it is free." : "A rough guess is enough. Or tap Skip, it is free."}</p>}
+            {flow.kind === "fact" && (<>
+            <div className="slider-head">
               <span>How sure are you?</span>
-              <button aria-pressed={flow.sure === false} className={flow.sure === false ? "on" : ""} onClick={() => setFlow({ ...flow, sure: flow.sure === false ? null : false })}>Not sure</button>
-              <button aria-pressed={flow.sure === true} className={flow.sure === true ? "on" : ""} onClick={() => setFlow({ ...flow, sure: flow.sure === true ? null : true })}>Sure</button>
+              <span className="slider-val">{CONFIDENCE_LABEL[flow.confidence ?? 3]}</span>
             </div>
-            <button className="btn primary" onClick={() => void saveGuess()}>Save guess and ask</button>
-            <button className="btn text solo" onClick={() => void saveGuess(true)}>Keep my answer, don&apos;t ask AI <em>+{XP.solo} XP</em></button>
+            <input
+              className="slider"
+              type="range"
+              min={1}
+              max={5}
+              step={1}
+              value={flow.confidence ?? 3}
+              aria-label="How sure are you"
+              aria-valuetext={CONFIDENCE_LABEL[flow.confidence ?? 3]}
+              style={{ ["--p" as string]: `${(((flow.confidence ?? 3) - 1) / 4) * 100}%` }}
+              onChange={(e) => setFlow({ ...flow, confidence: Number(e.target.value) as Confidence })}
+            />
+            <div className="slider-ends"><span>Not sure</span><span>Sure</span></div>
+            </>)}
+            <button className="btn primary" onClick={() => void saveGuess()}>{flow.kind === "choice" ? "Save pick and ask" : "Save guess and ask"}</button>
+            <button className="btn text solo" onClick={() => void saveGuess(true)}>{flow.kind === "choice" ? "Keep my choice, don't ask AI" : "Keep my answer, don't ask AI"} <em>+{XP.solo} XP</em></button>
             <div className="outs">
               <button className="strong" onClick={skip}>Skip</button>
               <i />
               <button onClick={() => pause15(flow.question)}>Pause 15 min</button>
               <i />
-              <button className="dots3" aria-label="More options" onClick={() => setFlow({ step: "more", question: flow.question, guess: flow.guess })}>•••</button>
+              <button className="dots3" aria-label="More options" onClick={() => setFlow({ ...flow, step: "more" })}>•••</button>
             </div>
           </div>
         </>
@@ -528,7 +589,7 @@ function Loaded() {
 
       {inAssistant && flow?.step === "more" && (
         <>
-          <div className="dim" onClick={() => setFlow({ step: "guess", question: flow.question, guess: flow.guess, invalid: false })} />
+          <div className="dim" onClick={() => setFlow(backToGuess(flow))} />
           <div className="actions" role="dialog" aria-label="More options">
             <div className="group">
               <div className="cap">More options</div>
@@ -539,24 +600,24 @@ function Loaded() {
                 </span>
                 {today < DAILY_GOAL && <span className={`pill ${saved.passes > 0 ? "lav" : "warm"}`}>{saved.passes} left</span>}
               </button>
-              <button className="row" onClick={() => { setFlow({ step: "guess", question: flow.question, guess: flow.guess, invalid: false }); open("thinkfirst", true); }}>
+              <button className="row" onClick={() => { setFlow(backToGuess(flow)); open("thinkfirst", true); }}>
                 <span><b>Think First settings</b></span>
               </button>
             </div>
-            <button className="group cancel" onClick={() => setFlow({ step: "guess", question: flow.question, guess: flow.guess, invalid: false })}>Cancel</button>
+            <button className="group cancel" onClick={() => setFlow(backToGuess(flow))}>Cancel</button>
           </div>
         </>
       )}
 
       {inAssistant && flow?.step === "nopass" && (
         <div className="modal-wrap">
-          <div className="dim" onClick={() => setFlow({ step: "guess", question: flow.question, guess: flow.guess, invalid: false })} />
+          <div className="dim" onClick={() => setFlow(backToGuess(flow))} />
           <div className="modal" role="dialog" aria-label="Pause for today">
             <h2>Pause for today?</h2>
             <div className="asked"><small>You asked</small>{flow.question}</div>
             <p>You have no pause passes left. If you don&apos;t reach today&apos;s goal, your {streakLabel(run).replace("No streak yet", "streak")} starts over.</p>
             <div className="stake"><span>Today&apos;s goal</span><b>{today} of {DAILY_GOAL} guesses</b></div>
-            <button className="btn primary" onClick={() => setFlow({ step: "guess", question: flow.question, guess: flow.guess, invalid: false })}>Go back and guess</button>
+            <button className="btn primary" onClick={() => setFlow(backToGuess(flow))}>Go back and guess</button>
             <button className="btn text" onClick={() => pauseToday(flow.question, true)}>Pause anyway</button>
           </div>
         </div>

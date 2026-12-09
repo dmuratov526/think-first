@@ -107,7 +107,7 @@ function GuessOff({ saved, update, onDemo, onGoal }: Pick<Props, "saved" | "upda
     if (todayCount(next) === DAILY_GOAL) onGoal();
     setState({ phase: "loading" });
     try {
-      const r = await ask(g.question, text);
+      const r = await ask(g.question, { guess: text });
       if (r.mode === "demo") onDemo();
       const match = typeof r.match === "number" ? r.match : null;
       update((s) => setMatch(s, row.id, match));
@@ -202,12 +202,12 @@ function Friends({ saved, toast }: { saved: Saved; toast: (t: string) => void })
   let standing = "You lead this week.";
   if (ahead) {
     const gap = ahead.days - rows[me].days;
-    standing = gap > 0 ? `You are ${gap} ${gap === 1 ? "day" : "days"} behind ${ahead.name}.` : `You are level with ${ahead.name}, more guesses break the tie.`;
+    standing = gap > 0 ? `You are ${gap} ${gap === 1 ? "day" : "days"} behind ${ahead.name}.` : `You are tied with ${ahead.name}, more guesses break the tie.`;
   }
   return (
     <>
       <h1>Friends this week</h1>
-      <p className="lead">Ranked by days you reached the goal. {standing}</p>
+      <p className="lead">Ranked by days you reached the goal this week, not by XP or level, so everyone starts even on Monday. {standing}</p>
       <div className="card board">
         {rows.map((r, i) => (
           <div key={r.name} className={`brow ${r.me ? "me" : ""}`}>
@@ -224,7 +224,7 @@ function Friends({ saved, toast }: { saved: Saved; toast: (t: string) => void })
           </div>
         ))}
       </div>
-      <p className="fine">Resets every Monday. Friends are sample data in this prototype.</p>
+      <p className="fine">Resets every Monday, so a friend who joined yesterday can win this week. Friends are sample data in this prototype.</p>
 
       <h2 className="label">Together</h2>
       <div className="card">
@@ -275,7 +275,7 @@ function You({ saved, onReset, openHelp, openWhy }: Pick<Props, "saved" | "onRes
           {saved.guesses.slice(0, 5).map((g) => (
             <div key={g.id} className="rule">
               <span><b>{g.question}</b><small>{g.guess}</small></span>
-              <em className={g.match !== null && g.match < 50 ? "off" : ""}>{g.solo ? "On your own" : matchLabel(g.match)}<small>+{g.xp} XP</small></em>
+              <em className={g.match !== null && g.match < 50 ? "off" : ""}>{g.solo ? "On your own" : g.choice ? "Your pick" : matchLabel(g.match)}<small>+{g.xp} XP</small></em>
             </div>
           ))}
         </div>
@@ -289,7 +289,7 @@ function You({ saved, onReset, openHelp, openWhy }: Pick<Props, "saved" | "onRes
 
       <h2 className="label">Prototype data</h2>
       <div className="card rows">
-        <button className="link" onClick={() => onReset("sample")}><span><b>Load sample history</b><small>A 12-day streak with one pass</small></span></button>
+        <button className="link" onClick={() => onReset("sample")}><span><b>Load sample history</b><small>A 10-day streak with one pass</small></span></button>
         <button className="link" onClick={() => onReset("empty")}><span><b>Start from zero</b><small>Clears guesses, skips and chats</small></span></button>
       </div>
     </>

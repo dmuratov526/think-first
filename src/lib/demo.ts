@@ -36,9 +36,8 @@ const DEMO: Array<{ match: RegExp; answer: string }> = [
     answer: "18% of $62 is $11.16. A quick way to get there: 10% is $6.20, 8% is $4.96, and together that is $11.16.",
   },
   {
-    match: /pasta|taco/i,
-    answer:
-      "Tacos if you want something fast with little cleanup. Pasta if you want leftovers for tomorrow. If you have both sets of ingredients, go with whichever you have not had this week.",
+    match: /pasta|fridge|leftover/i,
+    answer: "Cooked pasta keeps 3 to 5 days in a sealed container in the fridge. Throw it out sooner if it smells sour or turns slimy.",
   },
   {
     match: /subject line|email/i,

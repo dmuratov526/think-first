@@ -53,19 +53,21 @@ Back never leaves an app. In the Assistant it goes from a conversation to the st
 | Pause today | Uses 1 pause pass and keeps the streak. With no pass left the user sees what is at stake first |
 | Second chance | Guessing a skipped question later counts toward today |
 
-Three guesses in a day make the day count. Days in a row are the streak. Every 7th streak day earns a pause pass, two at most. On the third skip within ten minutes Think First offers a 15-minute pause once a day. Health, legal, news and coding questions skip the guess step and are not skips.
+Three guesses in a day make the day count. Days in a row are the streak. Every 7th streak day earns a pause pass, two at most. On the third skip within ten minutes Think First offers a 15-minute pause once a day. **When the guess sheet opens.** Before the sheet, the model reads the new message and the last few turns of the chat (`src/app/api/gate/route.ts`) and decides two things: is this a new question the person could answer on their own, and does it have a right answer. Small talk, follow-ups ("why?", "you like it?", "I changed my mind"), requests to write or translate, and health, legal, news and coding questions go straight to AI; the last four show "No guess needed" and are not skips. Without a key, or when the model does not answer within 2.5 seconds, simpler rules decide: the sheet opens only at the start of a conversation (no answer in that chat in the last ten minutes), never for thanks or an emoji, and the keyword list catches health, legal, news and coding.
 
-Friends are ranked by days the goal was reached this week, ties by guesses, never by total XP. Friends, the guess-off question and the team goal use sample data.
+**Questions with no right answer** ("Pasta or tacos?", "What should I get my mom?") open the sheet as "What are you leaning toward?", without the confidence slider. The pick is not scored: AI backs it with one reason and at most one trade-off. Skipped, AI names what decides it and gives a default pick. A skipped choice is not saved to Second chances.
+
+Friends are ranked by days the goal was reached this week, ties by guesses, never by total XP or level, so a friend who installs it today can win this week. Friends, the guess-off question and the team goal use sample data.
 
 ## XP
 
 | Action | XP |
 |---|---|
-| Guess, then ask | +5 |
+| Guess (or pick), then ask | +5 |
 | Spot on (match 80 or more) | +10 |
 | Close enough (match 50 to 79) | +5 |
-| Confidence matched: said "Sure" and was spot on, or "Not sure" and missed | +5 |
+| Confidence matched: slider at Confident or Sure and spot on, or at Not sure or Slightly unsure and missed | +5 |
 | Kept your own answer without asking AI | +15 |
 | After 10 guesses in a day | each next guess is worth half the one before |
 
-Skipping never costs XP. 100 XP is one level. The confidence choice on the guess sheet is optional.
+Skipping never costs XP. 100 XP is one level. The guess sheet has a five-step confidence slider from "Not sure" to "Sure" (team meeting, Dec 5). It starts in the middle, which earns no confidence bonus either way, so leaving it alone is fine.

@@ -1,3 +1,14 @@
+/** Five steps from "Not sure" (1) to "Sure" (5). The slider starts in the middle. */
+export type Confidence = 1 | 2 | 3 | 4 | 5;
+
+export const CONFIDENCE_LABEL: Record<Confidence, string> = {
+  1: "Not sure",
+  2: "Slightly unsure",
+  3: "Fairly sure",
+  4: "Confident",
+  5: "Sure",
+};
+
 export type Guess = {
   id: string;
   question: string;
@@ -5,8 +16,10 @@ export type Guess = {
   match: number | null; // 0 to 100, how close the guess was. null when it could not be scored.
   at: string; // ISO date-time
   secondChance?: boolean;
-  sure?: boolean | null; // how sure the person said they were, if they said
+  confidence?: Confidence | null; // how sure the person said they were, 1 to 5
+  sure?: boolean | null; // older saves: the two-button version before the slider came back
   solo?: boolean; // decided without asking AI
+  choice?: boolean; // a question with no right answer: the person's pick, never scored
   nth: number; // which guess of its day this was, for the daily XP taper
   xp: number;
 };
@@ -47,14 +60,26 @@ export const XP = { guess: 5, spotOn: 10, close: 5, calibrated: 5, solo: 15, ful
  * 5 for guessing first, 10 for spot on or 5 for close enough, 5 when the stated confidence matched the result,
  * 15 for deciding without AI. After 10 guesses in a day each next one is worth half the one before.
  */
-export function xpFor(g: Pick<Guess, "match" | "sure" | "solo" | "nth">): number {
+/** Confidence on the 1 to 5 scale, reading older two-button saves as the ends of the scale. */
+export function confidenceOf(g: Pick<Guess, "confidence" | "sure">): Confidence | null {
+  if (g.confidence) return g.confidence;
+  return g.sure === true ? 5 : g.sure === false ? 1 : null;
+}
+
+/** Confidence matched the result: confident or sure (4, 5) and spot on, or unsure (1, 2) and missed. The middle earns nothing either way. */
+export function calibrated(g: Pick<Guess, "confidence" | "sure">, match: number): boolean {
+  const c = confidenceOf(g);
+  return c !== null && ((c >= 4 && match >= 80) || (c <= 2 && match < 50));
+}
+
+export function xpFor(g: Pick<Guess, "match" | "confidence" | "sure" | "solo" | "nth">): number {
   let xp: number;
   if (g.solo) xp = XP.solo;
   else {
     xp = XP.guess;
     if (g.match !== null) {
       xp += g.match >= 80 ? XP.spotOn : g.match >= 50 ? XP.close : 0;
-      if ((g.sure === true && g.match >= 80) || (g.sure === false && g.match < 50)) xp += XP.calibrated;
+      if (calibrated(g, g.match)) xp += XP.calibrated;
     }
   }
   const over = g.nth - XP.fullRateGuesses;
@@ -214,6 +239,28 @@ export function exemptTopic(question: string): string | null {
   return EXEMPT.find((e) => e.re.test(question))?.topic ?? null;
 }
 
+/** Small talk that is not a question: thanks, ok, lol, an emoji. It goes straight through with no guess sheet. */
+const CHATTER_WORD = "(?:thanks?(?: you)?(?: so much)?|thx|ty|ok(?:ay)?|k|cool|nice|great|perfect|awesome|got it|makes sense|sounds good|sure|yes|yeah|yep|no|nope|lol|haha+|wow|right|true|fair|good to know|i see|alright|bye|hi|hello|hey|then)";
+const CHATTER = new RegExp(`^${CHATTER_WORD}(?:[\\s,!.]+${CHATTER_WORD})*[\\s!.)]*$`, "i");
+const EMOJI_ONLY = /^[\p{Extended_Pictographic}\p{Emoji_Component}\s]+$/u;
+
+export function isChatter(text: string): boolean {
+  const t = text.trim();
+  return CHATTER.test(t) || EMOJI_ONLY.test(t);
+}
+
+/** Without a model to ask: "Pasta or tacos?", "Should I…", "What should I get…" have no single right answer. */
+const CHOICE = /\b(or|should i|what should i|which (one|is better)|better|prefer|worth (it|buying)|what to (eat|wear|buy|get|cook|watch))\b/i;
+
+export function looksLikeChoice(question: string): boolean {
+  return CHOICE.test(question);
+}
+
+/** True when `iso` is less than `ms` ago. */
+export function within(iso: string | undefined, ms: number, now = new Date()): boolean {
+  return !!iso && now.getTime() - new Date(iso).getTime() < ms;
+}
+
 /** Monday to Sunday of the current week. */
 export type WeekDay = { label: string; done: boolean; today: boolean; future: boolean };
 
@@ -285,7 +332,7 @@ export function sampleData(now = new Date()): Saved {
   const pool: Array<[string, string, number]> = [
     ["Is \"lol ok\" a rude reply?", "A bit, it reads as brushing someone off", 72],
     ["What's 18% of $62?", "Around 11 dollars", 90],
-    ["Pasta or tacos tonight?", "Tacos, less cleanup", 65],
+    ["How long does cooked pasta keep in the fridge?", "About 3 days", 78],
     ["How many minutes is a good power nap?", "20 minutes, longer and you wake up groggy", 94],
     ["Can I freeze cooked rice?", "Yes, cool it fast and freeze in portions", 85],
     ["Is 72°F warm enough for shorts?", "Yes, that is about 22°C", 100],
@@ -303,11 +350,11 @@ export function sampleData(now = new Date()): Saved {
     return d.toISOString();
   };
   const withXp = (d: Draft, nth: number): Guess => ({ ...d, nth, xp: xpFor({ ...d, nth }) });
-  const guesses: Guess[] = [withXp({ id: "sample-today", question: "Which is longer, a mile or 1.5 km?", guess: "A mile, it is about 1.6 km", match: 96, sure: true, at: at(0, 0, 5) }, 1)];
-  for (let day = 1; day <= 12; day += 1) {
+  const guesses: Guess[] = [withXp({ id: "sample-today", question: "Which is longer, a mile or 1.5 km?", guess: "A mile, it is about 1.6 km", match: 96, confidence: 5, at: at(0, 0, 5) }, 1)];
+  for (let day = 1; day <= 10; day += 1) {
     for (let j = 0; j < DAILY_GOAL; j += 1) {
       const [question, guess, match] = pool[(day * DAILY_GOAL + j) % pool.length];
-      guesses.push(withXp({ id: `sample-${day}-${j}`, question, guess, match, sure: (day + j) % 3 === 0 ? match >= 80 : null, at: at(day, 19 - j * 4, 12 + j) }, DAILY_GOAL - j));
+      guesses.push(withXp({ id: `sample-${day}-${j}`, question, guess, match, confidence: (day + j) % 3 === 0 ? (match >= 80 ? 4 : 2) : 3, at: at(day, 19 - j * 4, 12 + j) }, DAILY_GOAL - j));
     }
   }
   const skips: Skip[] = [
