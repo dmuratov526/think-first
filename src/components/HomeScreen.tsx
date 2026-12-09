@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Mascot from "@/components/Mascot";
-import type { Mood } from "@/lib/store";
 
-export type WidgetData = { streak: number; today: number; goal: number; xp: number; level: number; mood: Mood };
+export type WidgetData = { streak: number; today: number; goal: number; passes: number; xp: number; level: number };
 
 type App = { name: string; bg: string; glyph: React.ReactNode; onOpen?: () => void };
 
@@ -38,7 +36,7 @@ export default function HomeScreen({ openAssistant, openThinkFirst, widget }: { 
     { name: "Maps", bg: "linear-gradient(#f2f1ea, #d9e9c8)", glyph: <><path d="M4 8h24v16H4z" fill="#b7e3b0" /><path d="M4 18h24" stroke="#fff" strokeWidth="4" /><path d="M14 8v16" stroke="#fff" strokeWidth="4" /><path d="M20 4l-5 24" stroke="#f6c343" strokeWidth="3.5" /></> },
     { name: "Notes", bg: "#fff", glyph: <><rect x="4" y="4" width="24" height="24" rx="4" fill="#ffd60a" /><rect x="4" y="12" width="24" height="16" rx="0" fill="#fff" /><path d="M9 17h14M9 21h10" stroke="#c8c8cc" strokeWidth="1.6" strokeLinecap="round" /></> },
     { name: "Assistant", bg: "#111113", glyph: <path {...G.stroke} strokeWidth={2.4} d="M16 5l2.6 6.4L25 14l-6.4 2.6L16 23l-2.6-6.4L7 14l6.4-2.6L16 5Zm8 15l1.2 2.8L28 24l-2.8 1.2L24 28l-1.2-2.8L20 24l2.8-1.2L24 20Z" />, onOpen: openAssistant },
-    { name: "Think First", bg: "linear-gradient(#6d63f2, #4f46e5)", glyph: <><path {...G.stroke} d="M16 5a7 7 0 0 1 4 12.8V21h-8v-3.2A7 7 0 0 1 16 5Z" /><path {...G.stroke} d="M13 24.5h6M14 27.5h4" /></>, onOpen: openThinkFirst },
+    { name: "Think First", bg: "linear-gradient(#6a5ff0, #4b3fe0)", glyph: <><path {...G.stroke} d="M16 5a7 7 0 0 1 4 12.8V21h-8v-3.2A7 7 0 0 1 16 5Z" /><path {...G.stroke} d="M13 24.5h6M14 27.5h4" /></>, onOpen: openThinkFirst },
     { name: "Settings", bg: "linear-gradient(#9b9ba1, #6e6e73)", glyph: <><circle cx="16" cy="16" r="4" {...G.stroke} /><path {...G.stroke} d="M16 4v3M16 25v3M4 16h3M25 16h3M7.5 7.5l2.1 2.1M22.4 22.4l2.1 2.1M7.5 24.5l2.1-2.1M22.4 9.6l2.1-2.1" /></> },
   ];
   const dock: App[] = [
@@ -52,11 +50,13 @@ export default function HomeScreen({ openAssistant, openThinkFirst, widget }: { 
       <button className="widget" onClick={openThinkFirst} aria-label="Open Think First">
         <div className="w-left">
           <div className="w-title">Think First</div>
-          <div className="w-big">{widget.streak} day{widget.streak === 1 ? "" : "s"}</div>
-          <div className="w-sub">streak, level {widget.level}</div>
+          <div className="w-big">{widget.streak}-day streak</div>
+          <div className="w-sub">Level {widget.level}, {widget.xp} XP</div>
         </div>
         <div className="w-right">
-          <Mascot mood={widget.mood} size={44} />
+          <div className="w-dots">
+            {Array.from({ length: widget.goal }, (_, i) => <i key={i} className={i < widget.today ? "on" : ""} />)}
+          </div>
           <div className="w-goal">{Math.min(widget.today, widget.goal)}/{widget.goal} today</div>
         </div>
       </button>

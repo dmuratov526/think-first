@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 
-const COLORS = ["#4f46e5", "#f5b400", "#1a7f4b", "#e34948", "#2a78d6"];
+const COLORS = ["#4b3fe0", "#c2410c", "#1f7a3a", "#f6c9b0", "#a9a2ff"];
 
 /** Forty paper bits that fall once. Mount it when something worth celebrating happens. */
 export default function Confetti() {

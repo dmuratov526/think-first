@@ -51,8 +51,29 @@ function useFitScale() {
   return scale;
 }
 
+/** On a real phone the keyboard covers the bottom of the page. Track the visible area so sheets and the chat box stay above it. */
+function useVisibleViewport() {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const sync = () => {
+      const root = document.documentElement.style;
+      root.setProperty("--vvh", `${vv.height}px`);
+      root.setProperty("--vvo", `${vv.offsetTop}px`);
+    };
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+    };
+  }, []);
+}
+
 export function Phone({ children, light, onHome }: { children: ReactNode; light?: boolean; onHome?: () => void }) {
   const scale = useFitScale();
+  useVisibleViewport();
   return (
     <div className="phone-wrap" style={{ ["--s" as string]: scale }}>
       <div className="phone">

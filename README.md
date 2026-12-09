@@ -1,6 +1,8 @@
 # Think First
 
-A small prototype of the Think First flow inside a simulated iPhone. The home screen has two working apps: Assistant, a chat app where the Think First sheet appears before each question is sent, and Think First itself, which shows points, streak and recent guesses. Tap the home indicator at the bottom to return to the home screen.
+A prototype of the Think First flow inside a simulated iPhone. The home screen has two working apps: Assistant, a chat where the guess sheet appears before each question is sent, and Think First, which shows the streak, today's goal, pause passes, friends and the rules. Tap the home indicator at the bottom to return to the home screen.
+
+The design follows `materials/img.png` (v3, streak rewards). The social features come from `materials/Think First Skip Flow and Gamification Ideas.docx`.
 
 ## Run it
 
@@ -31,25 +33,39 @@ An Anthropic key works too (`ANTHROPIC_API_KEY`, model `claude-haiku-5-5` by def
 
 ## What is in it
 
-- `src/components/Phone.tsx` draws the phone: Dynamic Island, status bar with the live time, home indicator.
-- `src/components/HomeScreen.tsx` is the home screen with app icons and the dock. Only Assistant and Think First open.
-- `src/components/ThinkFirst.tsx` holds the Assistant app, the guess sheet, the skip modal, the compare sheet and the Think First app with its Today and Friends tabs.
-- `src/components/Mascot.tsx` and `src/components/Confetti.tsx` are the mascot and the celebration.
-- `src/lib/store.ts` keeps attempts and the pause timer in localStorage, and computes points, streak and weekly counts.
-- `src/app/api/answer/route.ts` asks the model for a short answer and, when a guess is attached, a closeness score and note as JSON. It falls back to `src/lib/demo.ts` when there is no key, where closeness is estimated by word overlap.
+- `src/components/Phone.tsx` draws the phone. `src/components/HomeScreen.tsx` is the home screen with the Think First widget.
+- `src/components/ThinkFirst.tsx` is the Assistant chat with every step of the skip flow: guess sheet (S1), status line after a skip (S2), rush nudge (S3), pause banner (S4), more menu (S5), no-pass warning (S6), Second chances chip and pop-up (S7).
+- `src/components/ThinkFirstApp.tsx` is the Think First app: your week, today's goal, pause passes, Friends this week (S8), guess-off, weekly team goal, shared streak, rules.
+- `src/lib/store.ts` keeps guesses, skips, the pause and passes in localStorage and computes the streak, the week and the leaderboard.
+- `src/app/api/answer/route.ts` asks the model for a short answer and, when a guess is attached, a closeness score and note. Without a key it falls back to `src/lib/demo.ts`.
 
-## How the feedback shaped it
+## Navigation
 
-| Feedback | What changed |
+Back never leaves an app. In the Assistant it goes from a conversation to the start screen, where recent chats are listed and can be reopened. In Think First it goes from Friends to the main page, and to the Assistant when Think First was opened from there. Only the home indicator at the bottom returns to the home screen, and each app reopens where it was left. Chats are kept in localStorage.
+
+## Rules
+
+| Action | Effect |
 |---|---|
-| "Rate your confidence" does not need its own screen (professor); make it a 5-step slider under the guess (team meeting, Dec 5) | The guess sheet has the guess field and a five-step slider from "Not sure" to "Sure", default in the middle. |
-| "Keep or compare" does not need its own screen (professor); the assistant should answer and score the guess automatically (team meeting) | After the guess is saved, the assistant answers and scores how close the guess was, 0 to 100, with a one-line note on what the guess got right or missed. No choice to make. |
-| The emergency-skip section is too big; make it a pop-up modal; replace three limited skips with "pause for 15 minutes / pause for today" | Skip is one text link under the main button. It opens a centered modal with "Just this once", "Pause for 15 minutes", "Pause for today" and "Cancel", following the iOS Screen Time reference. No skip counter. |
-| How to score besides streaks, like XP (professor); a Duolingo-style XP system where points mean something (team meeting) | XP per guess: 5 for guessing first, up to 15 for closeness, 5 more when the confidence matched the result. The Think First app shows total XP, streak, guesses this week and average match. |
-| Gamification that is simple but fun, in the spirit of Duolingo (team meeting) | A lightbulb mascot reacts to the day: happy after a good match, sad after two skips. Levels of 100 XP with a progress bar, a daily goal of three guesses, an XP-per-day chart for the week, confetti and an XP count-up when a guess scores 70% or more. |
-| Skipping should cost something (team meeting) | Each skip costs 10 XP. The skip modal shows the sad mascot, the cost and how many times you skipped today. |
-| Leaderboard with friends (team meeting) | "Friends this week" ranks you against sample friends by XP and shows each person's "thinks first" share: guesses divided by guesses plus skips. |
-| Middle dots and AI-sounding text | No middle dots, no uppercase eyebrow labels, no slogans. Copy is short, plain sentences. |
-| Show the research | The Think First app ends with three findings and their sources: the pretesting effect (Kornell, Hays and Bjork, 2009), the Wharton AI tutor study (Bastani et al., PNAS 2025) and cognitive forcing functions (Buçinca, Malaya and Gajos, CSCW 2021). |
+| Guess | +1 toward today's 3 guesses |
+| Skip | Free, does not count. The question is saved to Second chances |
+| Pause 15 min | Free. Questions go straight through, a banner shows the time left and Resume |
+| Pause today | Uses 1 pause pass and keeps the streak. With no pass left the user sees what is at stake first |
+| Second chance | Guessing a skipped question later counts toward today |
 
-Settings, exempt topics, the offline state and the AI-unreachable screen from the wireframes are not in this prototype. If the assistant cannot be reached, the compare sheet shows the error and the guess is not scored.
+Three guesses in a day make the day count. Days in a row are the streak. Every 7th streak day earns a pause pass, two at most. On the third skip within ten minutes Think First offers a 15-minute pause once a day. Health, legal, news and coding questions skip the guess step and are not skips.
+
+Friends are ranked by days the goal was reached this week, ties by guesses, never by total XP. Friends, the guess-off question and the team goal use sample data.
+
+## XP
+
+| Action | XP |
+|---|---|
+| Guess, then ask | +5 |
+| Spot on (match 80 or more) | +10 |
+| Close enough (match 50 to 79) | +5 |
+| Confidence matched: said "Sure" and was spot on, or "Not sure" and missed | +5 |
+| Kept your own answer without asking AI | +15 |
+| After 10 guesses in a day | each next guess is worth half the one before |
+
+Skipping never costs XP. 100 XP is one level. The confidence choice on the guess sheet is optional.
