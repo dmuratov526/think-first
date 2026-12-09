@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Phone } from "@/components/Phone";
 import HomeScreen from "@/components/HomeScreen";
 import Confetti from "@/components/Confetti";
-import ThinkFirstApp from "@/components/ThinkFirstApp";
+import ThinkFirstApp, { type Tab } from "@/components/ThinkFirstApp";
 import { ask } from "@/lib/ask";
 import {
   type Guess,
@@ -112,7 +112,7 @@ function Loaded() {
   const [opening, setOpening] = useState(false);
   // Think First opened from the Assistant goes back to the Assistant. Back never leaves an app: only the home indicator does.
   const [cameFromChat, setCameFromChat] = useState(false);
-  const [tfPage, setTfPage] = useState<"main" | "friends">("main");
+  const [tfTab, setTfTab] = useState<Tab>("today");
   const [closing, setClosing] = useState(false);
   const [saved, setSaved] = useState<Saved>(load);
   // Every conversation is kept. currentId is null on the Assistant start screen.
@@ -374,8 +374,9 @@ function Loaded() {
             update={setSaved}
             onDemo={() => setDemo(true)}
             onGoal={() => setParty((p) => p + 1)}
-            page={tfPage}
-            setPage={setTfPage}
+            tab={tfTab}
+            setTab={setTfTab}
+            onAsk={() => open("assistant")}
             onBack={cameFromChat ? () => open("assistant") : undefined}
             onSecondChances={() => openSecond()}
             onReset={(kind) => {
@@ -414,7 +415,7 @@ function Loaded() {
                   {chats.list.length > 0 && (
                     <div className="recent-chats">
                       <div className="rc-head"><b>Recent chats</b><button onClick={clearChats} disabled={busy}>Clear</button></div>
-                      <div className="card links">
+                      <div className="card rows">
                         {chats.list.slice(0, 5).map((c) => (
                           <button key={c.id} className="link" onClick={() => setCurrent(c.id)}>
                             <span><b>{chatTitle(c)}</b><small>{chatWhen(c.at)}</small></span>

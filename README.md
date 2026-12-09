@@ -35,13 +35,13 @@ An Anthropic key works too (`ANTHROPIC_API_KEY`, model `claude-haiku-5-5` by def
 
 - `src/components/Phone.tsx` draws the phone. `src/components/HomeScreen.tsx` is the home screen with the Think First widget.
 - `src/components/ThinkFirst.tsx` is the Assistant chat with every step of the skip flow: guess sheet (S1), status line after a skip (S2), rush nudge (S3), pause banner (S4), more menu (S5), no-pass warning (S6), Second chances chip and pop-up (S7).
-- `src/components/ThinkFirstApp.tsx` is the Think First app: your week, today's goal, pause passes, Friends this week (S8), guess-off, weekly team goal, shared streak, rules.
+- `src/components/ThinkFirstApp.tsx` is the Think First app with three tabs. Today: the goal ring, streak and week, then what can be done now (Second chances, a guess-off), level and pause passes. Friends: the weekly ranking (S8), the shared goal and shared streak. You: level, stats, recent guesses. The rules and the research open as sheets from the question mark and from You.
 - `src/lib/store.ts` keeps guesses, skips, the pause and passes in localStorage and computes the streak, the week and the leaderboard.
 - `src/app/api/answer/route.ts` asks the model for a short answer and, when a guess is attached, a closeness score and note. Without a key it falls back to `src/lib/demo.ts`.
 
 ## Navigation
 
-Back never leaves an app. In the Assistant it goes from a conversation to the start screen, where recent chats are listed and can be reopened. In Think First it goes from Friends to the main page, and to the Assistant when Think First was opened from there. Only the home indicator at the bottom returns to the home screen, and each app reopens where it was left. Chats are kept in localStorage.
+Back never leaves an app. In the Assistant it goes from a conversation to the start screen, where recent chats are listed and can be reopened. Think First has tabs instead of a back button, and shows a way back to the Assistant when it was opened from there. Only the home indicator at the bottom returns to the home screen, and each app reopens where it was left. Chats are kept in localStorage.
 
 ## Rules
 
